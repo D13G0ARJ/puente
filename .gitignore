@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+*.apk
+*.aab
+*.exe
+*.blockmap
+
+# Android signing and local paths (never commit)
+*.keystore
+*.jks
+keystore.properties
+local.properties
+
+# Editor / tooling caches
+.gradle/
+.idea/
+.vscode/
+.impeccable/
+.DS_Store
+Thumbs.db
+*.log

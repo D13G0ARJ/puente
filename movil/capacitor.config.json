@@ -1,0 +1,10 @@
+{
+  "appId": "io.github.d13g0arj.puente",
+  "appName": "Puente",
+  "webDir": "dist",
+  "server": { "androidScheme": "http", "cleartext": true },
+  "android": { "backgroundColor": "#0d0e12" },
+  "plugins": {
+    "SystemBars": { "insetsHandling": "css", "style": "DARK" }
+  }
+}

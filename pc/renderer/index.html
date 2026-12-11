@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
+<title>Puente</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="titlebar"><img src="../assets/icon.png" alt=""><b>Puente</b><span id="version"></span></div>
+<div id="fatal" class="error" hidden></div>
+<main>
+  <section class="card full">
+    <div class="hero">
+      <div class="estado" id="heroIco"></div>
+      <div class="grow">
+        <h1 id="heroTit">Puente</h1>
+        <p id="heroSub"></p>
+      </div>
+      <button class="btn primario" id="btnHooks" hidden></button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Claude Code</h2>
+    <p class="sub">Puente lee tus pestañas y recibe los permisos con unos hooks en tu configuración de Claude Code.</p>
+    <div class="dato"><span>Hooks</span><b id="hooksEstado"></b></div>
+    <div class="dato"><span>Pestañas abiertas</span><b id="nSesiones">0</b></div>
+    <div class="dato"><span>Esperando tu respuesta</span><b id="nPermisos">0</b></div>
+    <p class="nota" id="hooksNota"></p>
+    <div class="fila" style="margin-top:12px; gap:8px">
+      <button class="btn mini" id="btnVerAjustes">Ver settings.json</button>
+      <button class="btn mini peligro" id="btnQuitarHooks" hidden>Quitar hooks</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Permisos al teléfono</h2>
+    <p class="sub">Cuándo los permisos y avisos de Claude llegan al teléfono. Lo que escribas desde el teléfono se teclea en VS Code, como si lo escribieras allí.</p>
+    <div class="seg" id="modo">
+      <button data-m="auto">Si no estoy</button>
+      <button data-m="siempre">Siempre</button>
+      <button data-m="nunca">Nunca</button>
+    </div>
+    <p class="nota" id="modoNota"></p>
+    <div class="dato" style="margin-top:8px"><span>Estado ahora</span><b id="presencia"></b></div>
+    <div class="dato"><span>Fuera del PC tras</span><b class="junto"><input type="number" id="umbral" min="1" max="60"> min sin teclado ni ratón</b></div>
+  </section>
+
+  <section class="card">
+    <h2>Teléfono</h2>
+    <p class="sub">Abre la app Puente en el teléfono, en la misma red WiFi, y escribe el código que aparecerá aquí.</p>
+    <div class="dato"><span>Dirección de este PC</span><b class="mono" id="direccion"></b></div>
+    <div class="dato"><span>Conectado ahora</span><b id="conectado"></b></div>
+    <div id="dispositivos" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Este PC</h2>
+    <p class="sub">Cómo te ve el teléfono.</p>
+    <div class="dato"><span>Nombre</span><b><span id="nombre"></span> <button class="btn mini" id="btnNombre">Cambiar</button></b></div>
+    <div class="dato"><span>Abrir al iniciar Windows</span><b><label class="switch"><input type="checkbox" id="autostart"><span></span></label></b></div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
