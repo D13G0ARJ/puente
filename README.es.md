@@ -25,15 +25,19 @@ Dejas a Claude Code trabajando en tres pestañas, vas por un café y, al volver,
 | | |
 |---|---|
 | **Todas las pestañas de un vistazo** | Cada pestaña de Claude Code abierta en VS Code, con su proyecto, título, último mensaje, modelo y estado: *Trabajando*, *Pide permiso*, *Te pregunta* o *Quieta*. Las que te esperan salen arriba. |
+| **Progreso y contexto** | Cada pestaña muestra cuánto lleva (*3/5 tareas* de la lista de Claude, o *trabajando desde hace 8 min · 14 acciones*) y cuánto contexto ha usado, para saber cuándo está a punto de resumirse sola. |
 | **Permisos** | Cuando Claude quiere ejecutar un comando o editar un archivo, ves exactamente qué quiere hacer y tocas **Aprobar** o **Rechazar**. También desde la notificación. |
 | **Preguntas** | Cuando Claude te hace una pregunta con opciones, las ves en el teléfono y respondes, o escribes tu propia respuesta. |
 | **Mandar instrucciones** | Escribe a cualquier pestaña desde el teléfono. Puente teclea tu mensaje en esa pestaña de VS Code, igual que si lo escribieras en el teclado, así Claude lo toma como un mensaje normal tuyo. |
 | **Conversaciones legibles** | La conversación completa con formato, código y listas. Las herramientas se agrupan (*Leer Carrito.tsx · Editar pagos.ts…*) y puedes abrir cada una para ver el comando y su resultado. |
 | **Agentes** | Los subagentes de cada pestaña: cuáles siguen trabajando, qué modelo usan, y su propia conversación. |
-| **Notificaciones** | Permisos, preguntas y "Claude terminó" llegan como notificaciones de Android con botones **Aprobar / Rechazar / Responder**, aunque la app esté cerrada. |
+| **Notificaciones** | Permisos, preguntas y "Claude terminó" llegan como notificaciones de Android con botones **Aprobar / Rechazar / Responder**, aunque la app esté cerrada. Cada tipo vibra distinto, así sabes qué es sin mirar. Además te avisa una vez cuando una conversación está cerca de llenar su contexto. |
 | **Reparto inteligente** | Eliges cuándo van los permisos al teléfono: *si no estoy en el PC* (sin teclado ni ratón durante unos minutos), *siempre* o *nunca*. Si el teléfono no está al alcance, vuelven a VS Code para que Claude nunca se quede trabado. |
+| **Panel Estado** | Como `/status` en VS Code: modelo, modo de permisos, contexto, costo estimado, tiempo, líneas cambiadas y tokens por modelo. Se lee de archivos locales, así que no gasta tokens. |
+| **Comandos de barra** | Escribe `/` para elegir `/compact`, `/clear`, `/model` o uno de tus skills y comandos. |
 | **Conversaciones recientes** | Lee las conversaciones de los últimos 7 días, también de pestañas que ya cerraste. |
-| **Modelo de las pestañas nuevas** | Elige con qué modelo arrancan las pestañas nuevas de Claude Code. |
+| **Abrir en la PC** | Continúa en VS Code una conversación cerrada con un toque, o empieza una nueva en un proyecto reciente con un primer mensaje. Si el proyecto no está abierto, Puente abre su ventana de VS Code. |
+| **Modelo** | Cambia el modelo de una pestaña abierta (Puente le manda `/model`) o elige con qué modelo arrancan las pestañas nuevas. |
 | **Lectura cómoda** | Cuatro tamaños de letra, tema claro y vibración al tocar. |
 | **Sin configurar la red** | El teléfono encuentra solo al PC en tu WiFi. Emparejas una vez con un código de 6 cifras. |
 
@@ -55,6 +59,18 @@ Dejas a Claude Code trabajando en tres pestañas, vas por un café y, al volver,
   <tr>
     <td align="center" colspan="2"><img src="docs/screenshots/pc.png" width="420"><br><sub>App del PC (vive en la bandeja del sistema)</sub></td>
     <td align="center" colspan="2"><img src="docs/screenshots/pc-codigo.png" width="420"><br><sub>Código de emparejamiento en el PC</sub></td>
+  </tr>
+</table>
+
+### Novedades de la 1.5
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/progreso.png" width="160"><br><sub>Progreso y contexto</sub></td>
+    <td align="center"><img src="docs/screenshots/estado.png" width="160"><br><sub>Panel Estado</sub></td>
+    <td align="center"><img src="docs/screenshots/comandos.png" width="160"><br><sub>Comandos de barra</sub></td>
+    <td align="center"><img src="docs/screenshots/continuar.png" width="160"><br><sub>Continuar en la PC</sub></td>
+    <td align="center"><img src="docs/screenshots/nueva.png" width="160"><br><sub>Nueva conversación en la PC</sub></td>
   </tr>
 </table>
 
@@ -144,7 +160,9 @@ movil/           App de Capacitor + React
 
 **¿Funciona con Claude Code en la terminal?** Leer, permisos y preguntas funcionan en cualquier sesión de Claude Code que cargue los hooks. Escribir mensajes desde el teléfono está hecho para la extensión de VS Code.
 
-**¿Puedo cambiar el modelo de una pestaña ya abierta?** No, Claude Code no lo permite desde fuera. Puente cambia el modelo de las pestañas nuevas.
+**¿Puedo cambiar el modelo de una pestaña ya abierta?** Sí. En la hoja del modelo, Puente le manda `/model` a esa pestaña, como si lo escribieras en VS Code. También puedes elegir el modelo de las pestañas nuevas.
+
+**¿Puente gasta más tokens?** No. La lista, el progreso, el contexto y el panel Estado se leen de los archivos de Claude Code en tu PC. De los comandos, `/model` y `/clear` no gastan tokens, `/compact` sí (Claude escribe un resumen) y un skill gasta lo mismo que un mensaje normal.
 
 **¿Qué pasa si el PC está bloqueado?** Windows no deja que ninguna app escriba en una sesión bloqueada, así que los mensajes del teléfono no se pueden entregar mientras esté bloqueado. Al desbloquear, toca *Reintentar en VS Code* en la conversación. Leer, permisos y preguntas siguen funcionando.
 

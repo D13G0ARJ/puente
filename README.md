@@ -27,15 +27,19 @@ You leave Claude Code working on three tabs, go make a coffee, and when you come
 | | |
 |---|---|
 | **Every tab at a glance** | All Claude Code tabs open in VS Code, with their project, title, last message, model and status: *Working*, *Asks for permission*, *Asks you*, or *Idle*. Tabs waiting for you go to the top. |
+| **Progress and context** | Each tab shows how far along it is (*3/5 tasks* from Claude's task list, or *working for 8 min · 14 actions*) and how full its context is, so you know when it is about to summarize itself. |
 | **Permissions** | When Claude wants to run a command or edit a file, you see exactly what it wants to do and tap **Allow** or **Reject**. Straight from the notification, too. |
 | **Questions** | When Claude asks a multiple-choice question, you see the options and answer from the phone, or type your own answer. |
 | **Send instructions** | Write to any tab from the phone. Puente types your message into that tab in VS Code, exactly as if you had typed it at the keyboard, so Claude treats it as a normal message from you. |
 | **Readable conversations** | Full conversation with formatted text, code and lists. Tool calls are grouped (*Read Carrito.tsx · Edit pagos.ts…*) and you can open each one to see the command and its output. |
 | **Agents** | See the subagents of each tab, which ones are still working, which model they use, and read their own conversation. |
-| **Notifications** | Permissions, questions and "Claude finished" arrive as Android notifications with **Allow / Reject / Reply** buttons, even with the app closed. |
+| **Notifications** | Permissions, questions and "Claude finished" arrive as Android notifications with **Allow / Reject / Reply** buttons, even with the app closed. Each kind vibrates differently, so you can tell them apart without looking. You also get one heads-up when a conversation is close to its context limit. |
 | **Smart routing** | Choose when permissions go to the phone: *when I'm away from the PC* (no keyboard or mouse for a few minutes), *always*, or *never*. If the phone is not reachable, they go back to VS Code so Claude is never stuck. |
+| **Status panel** | Like `/status` in VS Code: model, permission mode, context, estimated cost, time, lines changed and tokens per model. It is read from local files, so it uses no tokens. |
+| **Slash commands** | Type `/` to pick `/compact`, `/clear`, `/model` or one of your own skills and commands. |
 | **Recent conversations** | Read the conversations of the last 7 days, including tabs you already closed. |
-| **Model for new tabs** | Pick the model new Claude Code tabs will start with. |
+| **Open on the PC** | Continue a closed conversation in VS Code with one tap, or start a new one in a recent project with a first message. If the project is not open, Puente opens its VS Code window. |
+| **Model** | Switch the model of an open tab (Puente sends `/model` to it) or pick the model new tabs start with. |
 | **Comfortable reading** | Four text sizes, light theme, haptic feedback. |
 | **Zero setup networking** | The phone finds the PC on your Wi-Fi by itself. Pair once with a 6-digit code. |
 
@@ -57,6 +61,18 @@ You leave Claude Code working on three tabs, go make a coffee, and when you come
   <tr>
     <td align="center" colspan="2"><img src="docs/screenshots/pc.png" width="420"><br><sub>PC app (lives in the system tray)</sub></td>
     <td align="center" colspan="2"><img src="docs/screenshots/pc-codigo.png" width="420"><br><sub>Pairing code on the PC</sub></td>
+  </tr>
+</table>
+
+### New in 1.5
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/progreso.png" width="160"><br><sub>Progress and context</sub></td>
+    <td align="center"><img src="docs/screenshots/estado.png" width="160"><br><sub>Status panel</sub></td>
+    <td align="center"><img src="docs/screenshots/comandos.png" width="160"><br><sub>Slash commands</sub></td>
+    <td align="center"><img src="docs/screenshots/continuar.png" width="160"><br><sub>Continue on the PC</sub></td>
+    <td align="center"><img src="docs/screenshots/nueva.png" width="160"><br><sub>New conversation on the PC</sub></td>
   </tr>
 </table>
 
@@ -146,7 +162,9 @@ movil/           Capacitor + React app
 
 **Does it work with the Claude Code CLI in a terminal?** Reading, permissions and questions work for any Claude Code session that loads the hooks. Typing messages from the phone is built for the VS Code extension.
 
-**Can I change the model of a tab that is already open?** No, Claude Code does not allow that from outside. Puente changes the model for new tabs.
+**Can I change the model of a tab that is already open?** Yes. In the model sheet, Puente sends `/model` to that tab, as if you typed it in VS Code. You can also pick the model for new tabs.
+
+**Does Puente use extra tokens?** No. The lists, progress, context and Status panel are read from Claude Code's files on your PC. Among the commands, `/model` and `/clear` use no tokens, `/compact` does (Claude writes a summary), and a skill costs the same as a normal message.
 
 **What happens if my PC is locked?** Windows does not let any app type into a locked session, so messages from the phone cannot be delivered while it is locked. After unlocking, tap *Reintentar en VS Code* (retry) in the conversation. Reading, permissions and questions keep working.
 
