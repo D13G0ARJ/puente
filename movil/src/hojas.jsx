@@ -155,7 +155,9 @@ export function HojaEstado({ ses, sesionId, cerrar }) {
               {ctx ? (
                 <>
                   <div className={'barra grande' + (ctx.pct >= 85 ? ' alto' : ctx.pct >= 70 ? ' medio' : '')}><i style={{ width: ctx.pct + '%' }} /></div>
-                  <small>{miles(ctx.tokens)} de ~{miles(ctx.limite)} tokens · {ctx.pct} % · al llenarse se resume sola</small>
+                  <small>{ctx.tokens > ctx.limite
+                    ? `${miles(ctx.tokens)} tokens · ya pasó el punto habitual (~${miles(ctx.limite)}): se resumirá sola en cualquier momento`
+                    : `${miles(ctx.tokens)} de ~${miles(ctx.limite)} tokens · ${ctx.pct} % · al llenarse se resume sola`}</small>
                 </>
               ) : <small>Sin datos todavía (o se acaba de resumir)</small>}
             </div>
@@ -164,7 +166,7 @@ export function HojaEstado({ ses, sesionId, cerrar }) {
             {d.duracion && <Fila k="Tiempo" v={duracion(d.duracion) + (d.duracionApi ? ` · ${duracion(d.duracionApi)} pensando` : '')} />}
             {d.lineas && <Fila k="Líneas" v={<><span className="mas">+{d.lineas.mas}</span> <span className="menos">−{d.lineas.menos}</span></>} />}
             <Fila k="Actividad" v={`${d.mensajes} ${d.mensajes === 1 ? 'mensaje tuyo' : 'mensajes tuyos'} · ${d.herramientas} ${d.herramientas === 1 ? 'acción' : 'acciones'}` + (d.compactaciones ? ` · resumida ${d.compactaciones} ${d.compactaciones === 1 ? 'vez' : 'veces'}` : '')} />
-            {d.inicio && <Fila k="Empezó" v={hace(d.inicio) === 'ahora' ? 'ahora' : 'hace ' + hace(d.inicio)} />}
+            {d.inicio && <Fila k="Empezó" v={/^\d/.test(hace(d.inicio)) && /(min|h)$/.test(hace(d.inicio)) ? 'hace ' + hace(d.inicio) : hace(d.inicio) === 'ahora' ? 'ahora' : 'el ' + hace(d.inicio)} />}
             {d.version && <Fila k="Claude Code" v={d.version} />}
           </div>
           {d.porModelo?.length > 0 && (

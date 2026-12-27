@@ -18,7 +18,7 @@ function Progreso({ s }) {
   }
   if (s.estado === 'trabajando' && s.turno?.desde) {
     const min = Math.max(0, Math.floor((Date.now() - Date.parse(s.turno.desde)) / 60000));
-    return <div className="progreso solo-texto"><span>Trabajando {min < 1 ? 'desde hace menos de 1 min' : `hace ${min} min`} · {s.turno.acciones} {s.turno.acciones === 1 ? 'acción' : 'acciones'}</span></div>;
+    return <div className="progreso solo-texto"><span>Trabajando {min < 1 ? 'desde hace menos de 1 min' : `desde hace ${min} min`} · {s.turno.acciones} {s.turno.acciones === 1 ? 'acción' : 'acciones'}</span></div>;
   }
   return null;
 }
