@@ -1,6 +1,6 @@
 {
   "name": "puente-pc",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Puente: lee y controla tus pestañas de Claude Code desde el teléfono.",
   "main": "main.js",
   "private": true,

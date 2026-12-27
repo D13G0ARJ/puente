@@ -100,6 +100,24 @@ function detalleHerramienta(nombre, inp = {}) {
   return d;
 }
 
+function resumenTareas(todos) {
+  const total = todos.length;
+  if (!total) return null;
+  const hechas = todos.filter((t) => t.status === 'completed').length;
+  const enCurso = todos.find((t) => t.status === 'in_progress');
+  return { hechas, total, actual: enCurso ? corta(enCurso.activeForm || enCurso.content, 90) : null };
+}
+
+// Tokens a los que Claude Code resume la conversación solo (medido en los transcripts de esta PC).
+function limiteContexto(modelo) {
+  const m = String(modelo || '');
+  if (/fable/.test(m)) return 393000;
+  if (/opus-5-6/.test(m)) return 390000;
+  if (/(opus|sonnet|haiku)-5/.test(m)) return 380000;
+  if (/\[1m\]/.test(m)) return 1000000;
+  return 190000;
+}
+
 function textoDeResultado(c) {
   if (typeof c === 'string') return c;
   if (Array.isArray(c)) return c.map((x) => x.type === 'text' ? x.text : x.type === 'image' ? '[imagen]' : '').join('\n');
@@ -124,6 +142,16 @@ class Conversacion {
     this.encolados = 0;         // mensajes que el usuario dejó en cola (escribió mientras trabajaba)
     this.cwd = null;
     this.mtime = 0;
+    // Datos para el progreso y el panel de estado (1.5.0)
+    this.tareas = null;         // { hechas, total, actual } de la última lista de tareas
+    this.uso = null;            // tokens de contexto del último mensaje de Claude
+    this.turnoDesde = null;     // cuándo escribió el usuario por última vez
+    this.acciones = 0;          // herramientas usadas desde entonces
+    this.compactaciones = 0;
+    this.costo = null;          // última línea cost-state
+    this.modo = null;           // modo de permisos
+    this.version = null;        // versión de Claude Code
+    this.inicio = null;         // primer mensaje
   }
 
   // Lee lo nuevo del archivo. Devuelve los items nuevos o cambiados.
@@ -132,6 +160,7 @@ class Conversacion {
     try { st = fs.statSync(this.archivo); } catch { return []; }
     if (st.size < this.offset) { // el archivo se reescribió: empezar de cero
       this.offset = 0; this.resto = ''; this.decoder = new StringDecoder('utf8'); this.items = []; this.porId.clear(); this.herramientas.clear();
+      this.tareas = null; this.uso = null; this.turnoDesde = null; this.acciones = 0; this.compactaciones = 0; this.encolados = 0;
     }
     if (st.size === this.offset) return [];
     this.mtime = st.mtimeMs;
@@ -168,19 +197,29 @@ class Conversacion {
   procesar(o) {
     const out = [];
     if (o.cwd && !this.cwd) this.cwd = o.cwd;
+    if (o.version) this.version = o.version;
+    if (o.timestamp && !this.inicio) this.inicio = o.timestamp;
     switch (o.type) {
+      case 'cost-state': this.costo = o; return out;
+      case 'mode': if (o.mode) this.modo = o.mode; return out;
       case 'custom-title': this.tituloPropio = o.customTitle || null; if (this.tituloPropio) this.titulo = this.tituloPropio; return out;
       case 'ai-title': if (o.aiTitle && !this.tituloPropio) this.titulo = o.aiTitle; return out;
       case 'summary': if (o.summary && !this.titulo) this.titulo = o.summary; return out;
       case 'last-prompt': if (o.lastPrompt) this.ultimoPrompt = o.lastPrompt; return out;
       case 'queue-operation': if (o.operation === 'enqueue') this.encolados++; return out;
       case 'system':
+        if (o.subtype === 'compact_boundary') { this.compactaciones++; this.uso = null; }
         if (o.subtype === 'compact_boundary') out.push(this.agregar({ id: o.uuid || 'c' + this.items.length, k: 'aviso', texto: 'La conversación se resumió para seguir trabajando', ts: o.timestamp }));
         return out;
       case 'user': case 'assistant': break;
       default: return out;
     }
     if (o.type === "assistant" && o.message && o.message.model && o.message.model !== "<synthetic>") { this.modelo = o.message.model; if (o.effort) this.esfuerzo = o.effort; }
+    if (o.type === 'assistant' && !o.isSidechain && o.message && o.message.usage && o.message.model !== '<synthetic>') {
+      const u = o.message.usage;
+      const t = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
+      if (t > 0) this.uso = t;
+    }
     if ((o.isSidechain && !this.sidechain) || o.isMeta || o.isCompactSummary || o.isVisibleInTranscriptOnly) return out;
     const msg = o.message || {};
     const contenido = msg.content;
@@ -189,7 +228,7 @@ class Conversacion {
     if (o.type === 'user') {
       if (typeof contenido === 'string') {
         const { texto, notas } = limpiarUsuario(contenido);
-        if (texto || notas.length) out.push(this.agregar({ id: o.uuid, k: 'yo', texto: corta(texto, MAX_TEXTO), notas, ts }));
+        if (texto || notas.length) { out.push(this.agregar({ id: o.uuid, k: 'yo', texto: corta(texto, MAX_TEXTO), notas, ts })); this.nuevoTurno(ts); }
         return out;
       }
       if (!Array.isArray(contenido)) return out;
@@ -211,7 +250,7 @@ class Conversacion {
       if (imagenes) notas.push(imagenes === 1 ? 'Imagen adjunta' : `${imagenes} imágenes adjuntas`);
       if (texto || (notas.length && !contenido.some((c) => c.type === 'tool_result'))) {
         if (/^\[Request interrupted by user/.test(texto)) out.push(this.agregar({ id: o.uuid, k: 'aviso', texto: 'Interrumpido por el usuario', ts }));
-        else out.push(this.agregar({ id: o.uuid, k: 'yo', texto: corta(texto, MAX_TEXTO), notas, ts }));
+        else { out.push(this.agregar({ id: o.uuid, k: 'yo', texto: corta(texto, MAX_TEXTO), notas, ts })); this.nuevoTurno(ts); }
       }
       return out;
     }
@@ -226,10 +265,43 @@ class Conversacion {
       } else if (c.type === 'tool_use') {
         const it = this.agregar({ id, k: 'tool', nombre: c.name, etiqueta: etiquetaHerramienta(c.name, c.input), detalle: detalleHerramienta(c.name, c.input), estado: 'pend', ts });
         this.herramientas.set(c.id, id);
+        this.acciones++;
+        if (c.name === 'TodoWrite' && c.input && Array.isArray(c.input.todos)) this.tareas = resumenTareas(c.input.todos);
         out.push(it);
       }
     });
     return out;
+  }
+
+  nuevoTurno(ts) { this.turnoDesde = ts || new Date().toISOString(); this.acciones = 0; }
+
+  // Porcentaje del contexto usado, contado hasta el punto en que Claude Code resume solo.
+  contexto() {
+    if (!this.uso) return null;
+    const limite = limiteContexto(this.modelo);
+    return { tokens: this.uso, limite, pct: Math.min(99, Math.round((this.uso / limite) * 100)) };
+  }
+
+  // Todo lo que muestra el panel «Estado» del teléfono. Sale de archivos locales: no gasta tokens.
+  estado() {
+    const c = this.costo || {};
+    const porModelo = Object.entries(c.modelUsage || {}).map(([m, u]) => ({
+      modelo: m,
+      entrada: (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheCreationInputTokens || 0),
+      salida: u.outputTokens || 0,
+      costo: u.costUSD || 0,
+    }));
+    return {
+      modelo: this.modelo, esfuerzo: this.esfuerzo, modo: this.modo, version: this.version,
+      cwd: this.cwd, inicio: this.inicio, compactaciones: this.compactaciones,
+      contexto: this.contexto(), tareas: this.tareas,
+      costo: this.costo ? c.totalCostUSD || 0 : null,
+      duracion: c.totalDuration || null, duracionApi: c.totalAPIDuration || null,
+      lineas: this.costo ? { mas: c.totalLinesAdded || 0, menos: c.totalLinesRemoved || 0 } : null,
+      porModelo,
+      mensajes: this.items.filter((i) => i.k === 'yo').length,
+      herramientas: this.items.filter((i) => i.k === 'tool').length,
+    };
   }
 
   // Último texto útil para la vista previa en la lista.
@@ -367,18 +439,79 @@ class Sesiones extends EventEmitter {
       info.mtime = c.mtime;
       info.modelo = c.modelo;
       info.esfuerzo = c.esfuerzo;
+      info.contexto = c.contexto();
+      info.tareas = c.tareas;
+      info.turno = c.turnoDesde ? { desde: c.turnoDesde, acciones: c.acciones } : null;
       const ags = this.agentes(id);
       info.agentes = ags.length;
       info.agentesActivos = ags.filter((a) => a.activo).length;
     }
     // Libera las conversaciones de pestañas cerradas (salvo que alguien las esté mirando).
     for (const [id, info] of cerradas) this.emit('cerrada', id, info);
-    const firma = JSON.stringify([...ahora.values()].map((s) => [s.id, s.estado, s.titulo, s.vista?.texto, s.mtime, s.modelo, s.esfuerzo, s.agentes, s.agentesActivos]));
+    const firma = JSON.stringify([...ahora.values()].map((s) => [s.id, s.estado, s.titulo, s.vista?.texto, s.mtime, s.modelo, s.esfuerzo, s.agentes, s.agentesActivos, s.contexto?.pct, s.tareas?.hechas, s.tareas?.total, s.tareas?.actual, s.turno?.acciones]));
     if (firma !== this.firma) { this.firma = firma; this.emit('cambio'); }
   }
 
   lista() { return [...this.vivas.values()].map(({ archivo, pid, ...s }) => s); }
   viva(id) { return this.vivas.get(id) || null; }
+
+  // Datos del panel «Estado» de una conversación (abierta o cerrada).
+  estado(sessionId) {
+    const c = this.abrir(sessionId);
+    if (!c) return null;
+    const info = this.vivas.get(sessionId);
+    return { ...c.estado(), abierta: !!info, titulo: c.titulo || corta(c.ultimoPrompt, 80) || null };
+  }
+
+  // Carpetas de proyecto usadas hace poco que siguen existiendo (para abrirlas en VS Code).
+  proyectos(dias = 30, max = 25) {
+    const vistos = new Map();
+    for (const r of this.recientes(dias, 200)) {
+      if (!r.cwd || vistos.has(r.cwd.toLowerCase())) continue;
+      if (!existeCarpeta(r.cwd)) continue;
+      vistos.set(r.cwd.toLowerCase(), { cwd: r.cwd, nombre: base(r.cwd), mtime: r.mtime });
+      if (vistos.size >= max) break;
+    }
+    return [...vistos.values()];
+  }
+
+  // ¿Es una carpeta que aparece en alguna conversación? (para no abrir rutas arbitrarias)
+  carpetaConocida(cwd) {
+    if (!cwd || !existeCarpeta(cwd)) return false;
+    const nombre = String(cwd).replace(/[^a-zA-Z0-9]/g, '-');
+    try { return fs.readdirSync(DIR_PROYECTOS).some((d) => d.toLowerCase() === nombre.toLowerCase()); } catch { return false; }
+  }
+
+  // Comandos de barra que se pueden mandar a una pestaña: los de Claude Code más los skills y comandos propios.
+  comandos(cwd) {
+    const out = [
+      { nombre: 'status', descripcion: 'Estado de la conversación: modelo, contexto, costo', local: true },
+      { nombre: 'compact', descripcion: 'Resumir la conversación para liberar contexto (gasta tokens)', tokens: true },
+      { nombre: 'clear', descripcion: 'Empezar de cero en esta pestaña (no gasta tokens)' },
+      { nombre: 'model', descripcion: 'Cambiar el modelo de esta pestaña (no gasta tokens)', arg: true },
+    ];
+    const vistos = new Set(out.map((c) => c.nombre));
+    const sumar = (nombre, descripcion, tipo) => {
+      if (!nombre || vistos.has(nombre)) return;
+      vistos.add(nombre);
+      out.push({ nombre, descripcion: corta(descripcion || '', 140), tipo, tokens: true });
+    };
+    const raices = [CLAUDE];
+    if (cwd && existeCarpeta(cwd)) raices.push(path.join(cwd, '.claude'));
+    for (const r of raices) {
+      for (const d of listar(path.join(r, 'skills'))) {
+        const md = path.join(r, 'skills', d, 'SKILL.md');
+        const fm = frontmatter(md);
+        if (fm) sumar(fm.name || d, fm.description, 'skill');
+      }
+      for (const f of listar(path.join(r, 'commands'))) {
+        if (!f.endsWith('.md')) continue;
+        const fm = frontmatter(path.join(r, 'commands', f)) || {};
+        sumar(f.replace(/\.md$/, ''), fm.description, 'comando');
+      }
+    }
+    return out.slice(0, 80);
+  }
 
   // Conversaciones de los últimos días (aunque la pestaña esté cerrada), solo para leer.
   recientes(dias = 7, max = 40) {
@@ -403,6 +536,27 @@ class Sesiones extends EventEmitter {
       return { id: r.id, titulo: meta.titulo || 'Sin título', proyecto: base(meta.cwd) || r.dir, cwd: meta.cwd, mtime: r.mtime, viva: this.vivas.has(r.id) };
     });
   }
+}
+
+function existeCarpeta(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
+function listar(dir) { try { return fs.readdirSync(dir); } catch { return []; } }
+
+// Lee name y description del encabezado --- de un .md (solo los primeros 4 KB).
+function frontmatter(archivo) {
+  let txt;
+  try {
+    const fd = fs.openSync(archivo, 'r');
+    try { const b = Buffer.alloc(4096); const n = fs.readSync(fd, b, 0, 4096, 0); txt = b.toString('utf8', 0, n); }
+    finally { fs.closeSync(fd); }
+  } catch { return null; }
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(txt);
+  const out = {};
+  if (!m) return out;
+  for (const l of m[1].split(/\r?\n/)) {
+    const k = /^(name|description):\s*(.*)$/.exec(l);
+    if (k) out[k[1]] = k[2].replace(/^["']|["']$/g, '').trim();
+  }
+  return out;
 }
 
 // Título y carpeta leyendo solo el final y el principio del archivo.
@@ -436,4 +590,4 @@ function leerMeta(archivo) {
   return out;
 }
 
-module.exports = { Sesiones, etiquetaHerramienta, detalleHerramienta, CLAUDE };
+module.exports = { Sesiones, etiquetaHerramienta, detalleHerramienta, sinMarkdown, CLAUDE };

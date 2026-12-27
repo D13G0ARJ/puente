@@ -171,4 +171,73 @@ async function despertar(o) {
   return { ok: true };
 }
 
-module.exports = { despertar, disponible: () => !!w, _prueba: { partes, esLaPestana, ventanasVSCode, buscarVentana } };
+// Ventana de VS Code que tiene abierta esa carpeta (o una carpeta padre). Sin adivinar.
+function ventanaDeCarpeta(cwd) {
+  const todas = ventanasVSCode();
+  for (let d = cwd; d && path.dirname(d) !== d; d = path.dirname(d)) {
+    const n = path.basename(d).toLowerCase();
+    const c = todas.filter((v) => partes(v.t).carpeta.toLowerCase() === n);
+    if (c.length === 1) return c[0];
+    if (c.length > 1) return null;
+  }
+  return null;
+}
+
+function rutaCode() {
+  const fs = require('fs');
+  const posibles = [
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code', 'Code.exe'),
+    process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Microsoft VS Code', 'Code.exe'),
+    process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'Microsoft VS Code', 'Code.exe'),
+  ].filter(Boolean);
+  return posibles.find((p) => fs.existsSync(p)) || null;
+}
+
+/**
+ * Abre en VS Code un proyecto (si no está abierto) y en él una conversación anterior o una nueva.
+ * @param {{ cwd: string, sesion?: string, titulo?: string, prompt?: string, abrirUrl?: (u:string)=>any }} o
+ */
+async function abrirEnPc(o) {
+  if (!w) return { ok: false, error: 'No disponible en este PC' };
+  if (o.sesion && !/^[0-9a-f-]{36}$/i.test(o.sesion)) return { ok: false, error: 'Conversación no válida' };
+  const abrir = o.abrirUrl || abrirUrlPorDefecto;
+  let v = ventanaDeCarpeta(o.cwd);
+  if (!v) {
+    const code = rutaCode();
+    if (!code) return { ok: false, error: 'No encontré VS Code instalado' };
+    spawn(code, [o.cwd], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    for (let i = 0; i < 80 && !v; i++) { await espera(250); v = ventanaDeCarpeta(o.cwd); }
+    if (!v) return { ok: false, error: 'VS Code no abrió la ventana del proyecto a tiempo' };
+    await espera(2500); // que cargue la extensión de Claude
+  }
+  const h = v.h;
+  alFrente(h);
+  await espera(300);
+  if (o.sesion) {
+    abrir('vscode://anthropic.claude-code/open?session=' + o.sesion);
+    for (let i = 0; i < 40; i++) {
+      await espera(200);
+      if (o.titulo && esLaPestana(titulo(h), o.titulo)) return { ok: true };
+    }
+    // Sin título conocido no se puede comprobar; el enlace ya se abrió.
+    return { ok: true, nota: 'Abierta en VS Code (no pude comprobar el título de la pestaña)' };
+  }
+  const texto = String(o.prompt || '').trim();
+  abrir('vscode://anthropic.claude-code/open' + (texto ? '?prompt=' + encodeURIComponent(texto) : ''));
+  if (!texto) return { ok: true };
+  // Pestaña nueva = título "Claude Code" en esa ventana, con la ventana al frente. Solo entonces se pulsa Enter.
+  let listo = false;
+  for (let i = 0; i < 40 && !listo; i++) {
+    await espera(200);
+    const fg = w.GetForegroundWindow();
+    if (dir(fg) !== dir(h)) { if (i % 5 === 4) alFrente(h); continue; }
+    listo = esLaPestana(titulo(h), 'Claude Code');
+  }
+  if (!listo) return { ok: false, escrito: true, error: 'La pestaña nueva se abrió con tu mensaje, pero no pude confirmarla: pulsa Enter en VS Code' };
+  await espera(900); // que la caja de texto tenga el mensaje y el foco
+  if (dir(w.GetForegroundWindow()) !== dir(h)) return { ok: false, escrito: true, error: 'Quedó escrito en VS Code pero sin enviar: pulsa Enter allí' };
+  enviarTeclas([tecla(VK_RETURN), tecla(VK_RETURN, KEYUP)]);
+  return { ok: true };
+}
+
+module.exports = { despertar, abrirEnPc, disponible: () => !!w, _prueba: { partes, esLaPestana, ventanasVSCode, buscarVentana, ventanaDeCarpeta } };

@@ -38,8 +38,16 @@ import okhttp3.WebSocketListener;
 public class PuenteService extends Service {
 
     static final String CANAL_FIJO = "puente_conexion";
-    static final String CANAL_PERMISOS = "puente_permisos";
-    static final String CANAL_FIN = "puente_fin";
+    // La vibración de un canal no se puede cambiar una vez creado: por eso los ids llevan "2" (1.5.0).
+    static final String CANAL_PERMISOS = "puente_permisos2";
+    static final String CANAL_PREGUNTAS = "puente_preguntas";
+    static final String CANAL_FIN = "puente_fin2";
+    static final String CANAL_CONTEXTO = "puente_contexto";
+    // Patrones distintos para saber qué es sin mirar el teléfono.
+    static final long[] VIB_PERMISO = {0, 400, 150, 400};          // dos largas
+    static final long[] VIB_PREGUNTA = {0, 150, 100, 150, 100, 150}; // tres cortas
+    static final long[] VIB_FIN = {0, 120};                          // una corta
+    static final long[] VIB_CONTEXTO = {0, 60, 90, 60};              // dos muy cortas
     static final int ID_FIJA = 1;
     static final String PREFS = "puente_servicio";
     static final String CLAVE_TEXTO = "texto";
@@ -232,7 +240,7 @@ public class PuenteService extends Service {
                 .addAction(0, "Aprobar", accion(AccionReceiver.DECIDIR, id, sesion, "allow", nid));
             if (m.optBoolean("siempre")) b.addAction(0, "Siempre", accion(AccionReceiver.DECIDIR, id, sesion, "always", nid));
         } else if ("pregunta".equals(tipo)) {
-            b = new NotificationCompat.Builder(this, CANAL_PERMISOS)
+            b = new NotificationCompat.Builder(this, CANAL_PREGUNTAS)
                 .setContentTitle("Pregunta · " + titulo)
                 .setContentText(texto)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(texto + "\n\nToca para responder."))
@@ -249,6 +257,12 @@ public class PuenteService extends Service {
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .addAction(responder);
+        } else if ("contexto".equals(tipo)) {
+            b = new NotificationCompat.Builder(this, CANAL_CONTEXTO)
+                .setContentTitle("Contexto casi lleno · " + titulo)
+                .setContentText(texto)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(texto))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT);
         } else {
             b = new NotificationCompat.Builder(this, CANAL_FIN)
                 .setContentTitle(titulo)
@@ -279,13 +293,26 @@ public class PuenteService extends Service {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(NOTIFICATION_SERVICE);
         NotificationChannel fijo = new NotificationChannel(CANAL_FIJO, "Conexión con el PC", NotificationManager.IMPORTANCE_MIN);
         fijo.setShowBadge(false);
-        NotificationChannel perm = new NotificationChannel(CANAL_PERMISOS, "Permisos y preguntas", NotificationManager.IMPORTANCE_HIGH);
-        perm.setDescription("Claude necesita que apruebes algo o le contestes");
-        NotificationChannel fin = new NotificationChannel(CANAL_FIN, "Claude terminó", NotificationManager.IMPORTANCE_DEFAULT);
-        fin.setDescription("Una pestaña terminó y espera tu siguiente mensaje");
+        NotificationChannel perm = canal(CANAL_PERMISOS, "Permisos", NotificationManager.IMPORTANCE_HIGH, "Claude necesita que apruebes algo (vibra dos veces largo)", VIB_PERMISO);
+        NotificationChannel preg = canal(CANAL_PREGUNTAS, "Preguntas", NotificationManager.IMPORTANCE_HIGH, "Claude te hace una pregunta (vibra tres veces corto)", VIB_PREGUNTA);
+        NotificationChannel fin = canal(CANAL_FIN, "Claude terminó", NotificationManager.IMPORTANCE_DEFAULT, "Una pestaña terminó y espera tu siguiente mensaje (vibra una vez)", VIB_FIN);
+        NotificationChannel ctx2 = canal(CANAL_CONTEXTO, "Contexto casi lleno", NotificationManager.IMPORTANCE_DEFAULT, "Una conversación está a punto de resumirse sola", VIB_CONTEXTO);
         nm.createNotificationChannel(fijo);
         nm.createNotificationChannel(perm);
+        nm.createNotificationChannel(preg);
         nm.createNotificationChannel(fin);
+        nm.createNotificationChannel(ctx2);
+        // Canales de versiones anteriores (sin vibración propia).
+        nm.deleteNotificationChannel("puente_permisos");
+        nm.deleteNotificationChannel("puente_fin");
+    }
+
+    private static NotificationChannel canal(String id, String nombre, int importancia, String desc, long[] vibracion) {
+        NotificationChannel c = new NotificationChannel(id, nombre, importancia);
+        c.setDescription(desc);
+        c.enableVibration(true);
+        c.setVibrationPattern(vibracion);
+        return c;
     }
 
     @Override

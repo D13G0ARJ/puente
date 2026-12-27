@@ -10,10 +10,10 @@ const os = require('os');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { WebSocketServer } = require('ws');
-const { etiquetaHerramienta, detalleHerramienta } = require('./sesiones');
+const { etiquetaHerramienta, detalleHerramienta, sinMarkdown } = require('./sesiones');
 const { inactivoMs } = require('./presencia');
 const hooks = require('./hooks');
-const { despertar, disponible: despertarDisponible } = require('./despertar');
+const { despertar, abrirEnPc, disponible: despertarDisponible } = require('./despertar');
 const cifra = require('./cifra');
 const MODELOS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 
@@ -60,7 +60,8 @@ class PuenteServer extends EventEmitter {
       this.aSuscritos(id, { t: 'items', sesion: id, items });
       if (this.dialogoPc.has(id) && items.some((it) => it.k !== 'tool' || it.estado !== 'pend')) { this.dialogoPc.delete(id); setTimeout(() => this.revisarCola(), 500); }
     });
-    sesiones.on('cambio', () => this.enviarLista());
+    sesiones.on('cambio', () => { this.enviarLista(); this.revisarContexto(); });
+    this.avisadoContexto = new Set(); // pestañas a las que ya se avisó de que el contexto está casi lleno
     sesiones.on('cerrada', (id) => { this.cola.delete(id); this.intentos.delete(id); this.dialogoPc.delete(id); });
   }
 
@@ -263,7 +264,7 @@ class PuenteServer extends EventEmitter {
       responder(null);
       this.dialogoPc.delete(sesion);
       if (info && this.avisarAlTelefono()) {
-        this.aviso({ tipo: 'fin', id: 'fin-' + sesion, sesion, titulo, texto: corta(String(d.last_assistant_message || 'Terminó').replace(/\s+/g, ' '), 300) });
+        this.aviso({ tipo: 'fin', id: 'fin-' + sesion, sesion, titulo, texto: corta(sinMarkdown(d.last_assistant_message || 'Terminó').replace(/\s+/g, ' ').trim(), 300) });
       }
       this.enviarLista();
       setTimeout(() => this.revisarCola(), 300);
@@ -375,6 +376,37 @@ class PuenteServer extends EventEmitter {
     this.enviarLista();
     setTimeout(() => this.revisarCola(), 50);
     return { ok: true, entregado: false };
+  }
+
+  // Aviso único cuando una pestaña está a punto de resumirse sola (85 % del contexto).
+  revisarContexto() {
+    for (const s of this.sesiones.lista()) {
+      const pct = s.contexto?.pct || 0;
+      if (pct < 50) { this.avisadoContexto.delete(s.id); continue; }
+      if (pct < 85 || this.avisadoContexto.has(s.id)) continue;
+      this.avisadoContexto.add(s.id);
+      if (!this.avisarAlTelefono()) continue;
+      this.aviso({ tipo: 'contexto', id: 'ctx-' + s.id, sesion: s.id, titulo: s.titulo || s.proyecto, texto: `Contexto al ${pct} %: pronto se resumirá sola. Puedes mandarle /compact cuando acabe lo que está haciendo.` });
+    }
+  }
+
+  // Abre en VS Code una conversación anterior (o una nueva en un proyecto) desde el teléfono.
+  async abrirEnPc(m) {
+    let cwd = null, sesion = null, titulo = null;
+    if (m.sesion) {
+      sesion = String(m.sesion);
+      if (!/^[0-9a-f-]{36}$/i.test(sesion)) return { ok: false, error: 'Conversación no válida' };
+      const conv = this.sesiones.abrir(sesion);
+      if (!conv) return { ok: false, error: 'No encontré esa conversación' };
+      cwd = conv.cwd; titulo = conv.titulo || null;
+    } else cwd = String(m.cwd || '');
+    if (!this.sesiones.carpetaConocida(cwd)) return { ok: false, error: 'Esa carpeta ya no existe o no es de un proyecto de Claude' };
+    if (this.despertando) return { ok: false, error: 'Estoy escribiendo en otra pestaña, prueba en unos segundos' };
+    this.despertando = 'abrir';
+    try {
+      return await abrirEnPc({ cwd, sesion, titulo, prompt: sesion ? '' : String(m.prompt || '').slice(0, 20000), abrirUrl: this.abrirUrl });
+    } catch (e) { return { ok: false, error: e.message }; }
+    finally { this.despertando = null; }
   }
 
   // ---------- Despertar pestañas quietas ----------
@@ -569,6 +601,14 @@ class PuenteServer extends EventEmitter {
         case 'cerrar': ws.abierta = null; break;
         case 'recientes': enviar({ t: 'recientes', lista: this.sesiones.recientes() }); break;
         case 'agentes': enviar({ t: 'agentes', sesion: String(m.sesion), lista: this.sesiones.agentes(String(m.sesion)) }); break;
+        case 'estado': enviar({ t: 'estado', sesion: String(m.sesion), datos: this.sesiones.estado(String(m.sesion)) }); break;
+        case 'comandos': {
+          const conv = this.sesiones.viva(String(m.sesion));
+          enviar({ t: 'comandos', sesion: String(m.sesion), lista: this.sesiones.comandos(conv?.cwd) });
+          break;
+        }
+        case 'proyectos': enviar({ t: 'proyectos', lista: this.sesiones.proyectos() }); break;
+        case 'abrirEnPc': this.abrirEnPc(m).then((r) => enviar({ t: 'abiertoEnPc', rid: m.rid, ...r })); break;
         case 'modeloNuevas': {
           try {
             if (m.valor !== undefined && m.valor !== null && m.valor !== '' && !MODELOS.includes(m.valor) && !['opus', 'sonnet', 'haiku'].includes(m.valor)) break;

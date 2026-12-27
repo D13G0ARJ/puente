@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowDown, SendHorizontal, Mic, Type, Eye, EyeOff, Clock, X, Loader2, Keyboard } from 'lucide-react';
-import { useEstado, abrirConv, cerrarConv, cargarAnteriores, enviarMensaje, quitarDeCola, escribirYa, toast, claveConv } from '../conexion';
-import { PieSesion, HojaAgentes, HojaModelo, nombreModelo } from '../hojas';
+import { ArrowLeft, ArrowDown, SendHorizontal, Mic, Type, Eye, EyeOff, Clock, X, Loader2, Keyboard, MonitorUp, Gauge, Slash } from 'lucide-react';
+import { useEstado, abrirConv, cerrarConv, cargarAnteriores, enviarMensaje, quitarDeCola, escribirYa, toast, claveConv, continuarEnPc, pedirComandos } from '../conexion';
+import { PieSesion, HojaAgentes, HojaModelo, HojaEstado, nombreModelo } from '../hojas';
 import { Markdown, MensajeYo, GrupoHerramientas, TarjetaPermiso, TarjetaPregunta, Estado, hora } from '../componentes';
 import { toque, dictar, nativo, borrarAviso } from '../nativo';
 import { getLectura, setLectura, TAMANOS } from '../preferencias';
@@ -101,7 +101,7 @@ export default function Conversacion({ id, agente, volver, abrirAgente }) {
           <div className="conv-tit">{titulo}</div>
           <div className="conv-sub">{agente
             ? <span>Agente · {[agente.tipo, nombreModelo(agente.modelo), agente.activo ? 'trabajando' : 'terminado'].filter(Boolean).join(' · ')}</span>
-            : ses ? <><span>{ses.proyecto}</span><Estado estado={ses.estado} /></> : <span>Solo lectura · la pestaña está cerrada</span>}</div>
+            : ses ? <><span>{ses.proyecto}</span><Estado estado={ses.estado} /></> : <span>{conv?.cwd ? conv.cwd.split(/[\\/]/).filter(Boolean).pop() + ' · solo lectura' : 'Solo lectura'}</span>}</div>
         </div>
         <button className="icono" aria-label={acciones ? 'Ocultar acciones' : 'Mostrar acciones'} onClick={cambiarAcciones}>{acciones ? <Eye size={20} /> : <EyeOff size={20} />}</button>
         <button className="icono" aria-label="Tamaño de letra" onClick={cambiarLetra}><Type size={20} /></button>
@@ -128,15 +128,26 @@ export default function Conversacion({ id, agente, volver, abrirAgente }) {
 
       {!abajo && <button className="ir-abajo" onClick={irAbajo}><ArrowDown size={18} />{nuevos ? 'Nuevos mensajes' : ''}</button>}
 
-      {viva ? <Redactar ses={ses} pie={<PieSesion ses={ses} abrirAgentes={() => setHoja('agentes')} abrirModelo={() => setHoja('modelo')} />} /> : null}
+      {viva ? <Redactar ses={ses} abrirEstado={() => setHoja('estado')} pie={<PieSesion ses={ses} abrirAgentes={() => setHoja('agentes')} abrirModelo={() => setHoja('modelo')} abrirEstado={() => setHoja('estado')} />} /> : null}
       {agente && <div className="solo-lectura">Conversación del agente · solo lectura</div>}
+      {!viva && !agente && conv && !conv.cargando && !conv.error && (
+        <div className="solo-lectura con-acciones">
+          <span>La pestaña está cerrada en VS Code</span>
+          <div className="botones">
+            <button className="boton" onClick={() => { toque(); setHoja('estado'); }}><Gauge size={17} />Estado</button>
+            {conv.cwd && <button className="boton primario" disabled={status !== 'online'} onClick={() => { toque(true); continuarEnPc({ sesion: id }); }}><MonitorUp size={17} />Continuar en la PC</button>}
+          </div>
+        </div>
+      )}
+      {hoja === 'estado' && !agente && <HojaEstado ses={ses} sesionId={id} cerrar={() => setHoja(null)} />}
       {hoja === 'agentes' && ses && <HojaAgentes ses={ses} cerrar={() => setHoja(null)} abrirAgente={(a) => { setHoja(null); abrirAgente(a); }} />}
       {hoja === 'modelo' && ses && <HojaModelo ses={ses} cerrar={() => setHoja(null)} />}
     </div>
   );
 }
 
-function Redactar({ ses, pie }) {
+function Redactar({ ses, pie, abrirEstado }) {
+  const { comandos } = useEstado();
   const [forzando, setForzando] = useState(false);
   useEffect(() => { if (!ses.cola?.length) setForzando(false); }, [ses.cola?.length]);
   function ya() { toque(true); setForzando(true); escribirYa(ses.id); setTimeout(() => setForzando(false), 8000); }
@@ -149,9 +160,22 @@ function Redactar({ ses, pie }) {
     el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 180) + 'px';
   }, [texto]);
 
+  // Menú de comandos al escribir "/" al principio.
+  const enComando = /^\/[^\s]*$/.test(texto);
+  useEffect(() => { if (enComando && !comandos[ses.id]) pedirComandos(ses.id); }, [enComando, ses.id]); // eslint-disable-line
+  const filtro = enComando ? texto.slice(1).toLowerCase() : '';
+  const lista = enComando ? (comandos[ses.id] || []).filter((c) => c.nombre.toLowerCase().includes(filtro)).slice(0, 30) : [];
+  function elegir(c) {
+    toque();
+    if (c.local) { setTexto(''); abrirEstado(); return; }
+    setTexto('/' + c.nombre + (c.arg || c.tipo ? ' ' : ''));
+    setTimeout(() => area.current?.focus(), 0);
+  }
+
   async function enviar() {
     const t = texto.trim();
     if (!t || enviando) return;
+    if (t === '/status') { setTexto(''); abrirEstado(); return; }
     toque(true);
     setEnviando(true);
     const r = await enviarMensaje(ses.id, t);
@@ -186,6 +210,19 @@ function Redactar({ ses, pie }) {
               {forzando ? 'Escribiendo en VS Code…' : 'Reintentar en VS Code'}
             </button>
           )}
+        </div>
+      )}
+      {enComando && (
+        <div className="menu-comandos">
+          {!comandos[ses.id] && <div className="mc-vacio"><Loader2 size={16} className="gira" /></div>}
+          {comandos[ses.id] && lista.length === 0 && <div className="mc-vacio">Ningún comando con «{filtro}»</div>}
+          {lista.map((c) => (
+            <button key={c.nombre} className="mc-item" onClick={() => elegir(c)}>
+              <Slash size={14} />
+              <span className="grow"><b>{c.nombre}</b>{c.descripcion && <small>{c.descripcion}</small>}</span>
+              {c.local ? <em>sin tokens</em> : c.nombre === 'compact' ? <em className="gasta">gasta tokens</em> : c.tipo ? <em>{c.tipo}</em> : null}
+            </button>
+          ))}
         </div>
       )}
       <div className="fila-pista"><div className={'pista ' + pista.cls}>{pista.txt}</div></div>

@@ -34,6 +34,9 @@ let state = {
   recientes: null,
   agentes: {},           // sesion -> lista de agentes
   modeloNuevas: null,    // { modelo, opciones }
+  estados: {},           // sesion -> datos del panel Estado
+  comandos: {},          // sesion -> comandos de barra disponibles
+  proyectos: null,       // carpetas recientes para abrir en VS Code
 };
 const subs = new Set();
 function set(patch) { state = { ...state, ...patch }; subs.forEach((f) => f()); }
@@ -153,6 +156,9 @@ function recibir(m) {
       case 'recientes': set({ recientes: m.lista || [] }); break;
       case 'agentes': set({ agentes: { ...state.agentes, [m.sesion]: m.lista || [] } }); break;
       case 'modeloNuevas': set({ modeloNuevas: { modelo: m.modelo, opciones: m.opciones || [], error: m.error } }); break;
+      case 'estado': set({ estados: { ...state.estados, [m.sesion]: m.datos || { error: true } } }); break;
+      case 'comandos': set({ comandos: { ...state.comandos, [m.sesion]: m.lista || [] } }); break;
+      case 'proyectos': set({ proyectos: m.lista || [] }); break;
       case 'resuelto': set({ pendientes: state.pendientes.filter((p) => p.id !== m.id) }); break;
       case 'despertar': {
         const nom = state.sesiones.find((s) => s.id === m.sesion)?.titulo || 'la pestaña';
@@ -229,6 +235,24 @@ export function enviarMensaje(sesion, texto) {
     if (!send({ t: 'enviar', sesion, texto, rid: id })) { off(); clearTimeout(t); resolve({ ok: false, error: 'offline' }); }
   });
 }
+// Abrir en VS Code una conversación anterior ({ sesion }) o una nueva en un proyecto ({ cwd, prompt }).
+export function abrirEnPc(datos) {
+  return new Promise((resolve) => {
+    const id = ++rid;
+    const off = on('abiertoEnPc', (m) => { if (m.rid === id) { off(); clearTimeout(t); resolve(m); } });
+    const t = setTimeout(() => { off(); resolve({ ok: false, error: 'La PC no respondió a tiempo' }); }, 45000);
+    if (!send({ t: 'abrirEnPc', rid: id, ...datos })) { off(); clearTimeout(t); resolve({ ok: false, error: 'Sin conexión con la PC' }); }
+  });
+}
+export async function continuarEnPc(datos) {
+  toast(datos.sesion ? 'Abriendo la conversación en VS Code…' : 'Abriendo VS Code…');
+  const r = await abrirEnPc(datos);
+  toast(r.ok ? (r.nota || (datos.prompt ? 'Listo: pestaña nueva creada y mensaje enviado' : 'Listo: abierta en VS Code')) : 'No pude: ' + r.error);
+  return r;
+}
+export function pedirEstado(sesion) { send({ t: 'estado', sesion }); }
+export function pedirComandos(sesion) { send({ t: 'comandos', sesion }); }
+export function pedirProyectos() { send({ t: 'proyectos' }); }
 export function quitarDeCola(sesion, id) { send({ t: 'quitarCola', sesion, id }); }
 export function escribirYa(sesion) { send({ t: 'escribirYa', sesion }); }
 export function setModo(modo, umbralMin) { send({ t: 'modo', modo, umbralMin }); }
